@@ -106,6 +106,9 @@ class PageInput : public QWidget {
 public:
 	enum enum_video_backend {
 		VIDEO_BACKEND_X11,
+#if SSR_USE_WAYLAND
+		VIDEO_BACKEND_WAYLAND,
+#endif
 #if SSR_USE_OPENGL_RECORDING
 		VIDEO_BACKEND_GLINJECT,
 #endif

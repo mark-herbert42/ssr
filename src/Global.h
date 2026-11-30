@@ -225,6 +225,11 @@ extern "C" {
 #error SSR_USE_JACK should be defined!
 #endif
 
+// Whether Wayland (wlroots) recording should be used.
+#ifndef SSR_USE_WAYLAND
+#error SSR_USE_WAYLAND should be defined!
+#endif
+
 // Path to system-wide application directory (usually /usr/share/simplescreenrecorder).
 #ifndef SSR_SYSTEM_DIR
 #error SSR_SYSTEM_DIR should be defined!
@@ -369,6 +374,14 @@ public:
 		return "X11Exception";
 	}
 };
+#if SSR_USE_WAYLAND
+class WlrException : public std::exception {
+public:
+	inline virtual const char* what() const throw() override {
+		return "WlrException";
+	}
+};
+#endif
 class GLInjectException : public std::exception {
 public:
 	inline virtual const char* what() const throw() override {

@@ -27,8 +27,21 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 #include "Icons.h"
 #include "MainWindow.h"
 
+#if SSR_USE_WAYLAND
+#include <slurp/slurp.h>
+
+#define SLURP_BG_COLOR 0xFFFFFF40
+#define SLURP_BORDER_COLOR 0x000000FF
+#define SLURP_SELECTION_COLOR 0x00000000
+#define SLURP_CHOICE_COLOR 0xFFFFFF40
+#define SLURP_FONT_FAMILY "sans-serif"
+#endif
+
 ENUMSTRINGS(PageInput::enum_video_backend) = {
 	{PageInput::VIDEO_BACKEND_X11, "x11"},
+#if SSR_USE_WAYLAND
+	{PageInput::VIDEO_BACKEND_WAYLAND, "wayland"},
+#endif
 #if SSR_USE_OPENGL_RECORDING
 	{PageInput::VIDEO_BACKEND_GLINJECT, "glinject"},
 #endif
@@ -295,6 +308,9 @@ PageInput::PageInput(MainWindow* main_window)
 			QLabel *label_video_backend = new QLabel(tr("Backend:"), groupbox_video);
 			m_combobox_video_backend = new QComboBox(groupbox_video);
 			m_combobox_video_backend->addItem("X11");
+#if SSR_USE_WAYLAND
+			m_combobox_video_backend->addItem("Wayland");
+#endif
 #if SSR_USE_OPENGL_RECORDING
 			m_combobox_video_backend->addItem("OpenGL");
 #endif
@@ -1009,6 +1025,38 @@ void PageInput::keyPressEvent(QKeyEvent* event) {
 }
 
 void PageInput::StartGrabbing() {
+#if SSR_USE_WAYLAND
+	if(GetVideoBackend() == VIDEO_BACKEND_WAYLAND) {
+		// Window selection is not supported under Wayland; use libslurp for rectangle selection.
+		if(m_selecting_window)
+			return;
+		struct slurp_state state = {
+			.colors = {
+				.background = SLURP_BG_COLOR,
+				.border = SLURP_BORDER_COLOR,
+				.selection = SLURP_SELECTION_COLOR,
+				.choice = SLURP_CHOICE_COLOR,
+			},
+			.font_family = SLURP_FONT_FAMILY,
+			.border_weight = 2,
+			.display_dimensions = true,
+			.restrict_selection = false,
+			.fixed_aspect_ratio = false,
+			.aspect_ratio = 0,
+			.cursor_size = 24,
+			.output_boxes = false,
+		};
+		slurp_state_init(&state);
+		if(slurp_select(&state) == 0) {
+			SetVideoX11X(state.result.x);
+			SetVideoX11Y(state.result.y);
+			SetVideoX11Width(state.result.width);
+			SetVideoX11Height(state.result.height);
+		}
+		slurp_destroy(&state);
+		return;
+	}
+#endif
 	// Grab the mouse and keyboard, and hide the window. Grabbing the keyboard isn't required, but if we don't grab it the user could still alt-tab
 	// to other windows, switch workspaces, ... which would be very confusing. Grabbing doesn't work if the window is actually hidden or minimized,
 	// so instead I just lower the window below all other windows (this is probably less confusing too). Grabbing stops as soon as the escape key
@@ -1105,7 +1153,11 @@ void PageInput::LoadPulseAudioSources() {
 #endif
 
 void PageInput::OnUpdateRecordingFrame() {
-	if(GetVideoBackend() == VIDEO_BACKEND_X11 && (m_spinbox_video_x11_x->hasFocus() || m_spinbox_video_x11_y->hasFocus() || m_spinbox_video_x11_width->hasFocus() || m_spinbox_video_x11_height->hasFocus())) {
+	if((GetVideoBackend() == VIDEO_BACKEND_X11
+#if SSR_USE_WAYLAND
+	   || GetVideoBackend() == VIDEO_BACKEND_WAYLAND
+#endif
+	   ) && (m_spinbox_video_x11_x->hasFocus() || m_spinbox_video_x11_y->hasFocus() || m_spinbox_video_x11_width->hasFocus() || m_spinbox_video_x11_height->hasFocus())) {
 		if(m_recording_frame == NULL)
 			m_recording_frame.reset(new RecordingFrameWindow(this, false));
 		m_recording_frame->SetRectangle(QRect(GetVideoX11X(), GetVideoX11Y(), GetVideoX11Width(), GetVideoX11Height()));
@@ -1123,7 +1175,11 @@ void PageInput::OnUpdateVideoAreaFields() {
 			m_pushbutton_video_x11_select_rectangle, m_pushbutton_video_x11_select_window,
 			m_label_video_x11_x, m_label_video_x11_y, m_label_video_x11_width, m_label_video_x11_height,
 			m_spinbox_video_x11_x, m_spinbox_video_x11_y, m_spinbox_video_x11_width, m_spinbox_video_x11_height,
-		}, (backend == VIDEO_BACKEND_X11)},
+		}, (backend == VIDEO_BACKEND_X11
+#if SSR_USE_WAYLAND
+			|| backend == VIDEO_BACKEND_WAYLAND
+#endif
+		)},
 #if SSR_USE_OPENGL_RECORDING
 		{{
 			m_pushbutton_video_opengl_settings,
@@ -1147,7 +1203,18 @@ void PageInput::OnUpdateVideoAreaFields() {
 #else
 	GroupEnabled({m_checkbox_record_cursor}, (backend == VIDEO_BACKEND_X11));
 #endif
-	if(GetVideoBackend() == VIDEO_BACKEND_X11) {
+#if SSR_USE_WAYLAND
+	if(backend == VIDEO_BACKEND_WAYLAND) {
+		m_checkbox_record_cursor->setToolTip(tr("The cursor is always recorded when using the Wayland backend."));
+	} else {
+		m_checkbox_record_cursor->setToolTip(QString());
+	}
+#endif
+	if(GetVideoBackend() == VIDEO_BACKEND_X11
+#if SSR_USE_WAYLAND
+	   || GetVideoBackend() == VIDEO_BACKEND_WAYLAND
+#endif
+	   ) {
 		switch(GetVideoX11Area()) {
 			case VIDEO_X11_AREA_SCREEN: {
 				m_combobox_x11_screens->setEnabled(true);
@@ -1206,6 +1273,12 @@ void PageInput::OnUpdateVideoAreaFields() {
 			default: break;
 		}
 	}
+#if SSR_USE_WAYLAND
+	if(backend == VIDEO_BACKEND_WAYLAND) {
+		// Window selection is not supported under Wayland; rectangle selection uses libslurp.
+		m_pushbutton_video_x11_select_window->setEnabled(false);
+	}
+#endif
 }
 
 void PageInput::OnUpdateVideoScaleFields() {

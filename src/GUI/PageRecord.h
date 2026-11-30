@@ -35,6 +35,9 @@ class VideoEncoder;
 class AudioEncoder;
 class Synchronizer;
 class X11Input;
+#if SSR_USE_WAYLAND
+class WlrInput;
+#endif
 #if SSR_USE_OPENGL_RECORDING
 class GLInjectLauncher;
 class GLInjectInput;
@@ -80,6 +83,7 @@ private:
 	PageInput::enum_video_backend m_video_backend;
 	PageInput::enum_video_x11_area m_video_x11_area;
 	bool m_video_x11_follow_fullscreen;
+	unsigned int m_video_x11_screen;
 #if SSR_USE_V4L2
 	QString m_v4l2_device;
 #endif
@@ -109,6 +113,9 @@ private:
 	bool m_separate_files, m_add_timestamp;
 
 	std::unique_ptr<X11Input> m_x11_input;
+#if SSR_USE_WAYLAND
+	std::unique_ptr<WlrInput> m_wayland_input;
+#endif
 #if SSR_USE_OPENGL_RECORDING
 	std::unique_ptr<GLInjectInput> m_gl_inject_input;
 #endif

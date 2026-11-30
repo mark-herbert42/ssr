@@ -35,6 +35,9 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 #include "AudioEncoder.h"
 #include "Synchronizer.h"
 #include "X11Input.h"
+#if SSR_USE_WAYLAND
+#include "WlrInput.h"
+#endif
 #if SSR_USE_OPENGL_RECORDING
 #include "GLInjectInput.h"
 #endif
@@ -557,6 +560,7 @@ void PageRecord::StartPage() {
 	m_video_backend = page_input->GetVideoBackend();
 	m_video_x11_area = page_input->GetVideoX11Area();
 	m_video_x11_follow_fullscreen = page_input->GetVideoX11FollowFullscreen();
+	m_video_x11_screen = page_input->GetVideoX11Screen();
 #if SSR_USE_V4L2
 	m_v4l2_device = page_input->GetVideoV4L2Device();
 #endif
@@ -571,6 +575,12 @@ void PageRecord::StartPage() {
 		m_video_in_width = page_input->GetVideoX11Width();
 		m_video_in_height = page_input->GetVideoX11Height();
 	}
+#if SSR_USE_WAYLAND
+	if(m_video_backend == PageInput::VIDEO_BACKEND_WAYLAND) {
+		m_video_in_width = page_input->GetVideoX11Width();
+		m_video_in_height = page_input->GetVideoX11Height();
+	}
+#endif
 #if SSR_USE_V4L2
 	if(m_video_backend == PageInput::VIDEO_BACKEND_V4L2) {
 		m_video_in_width = page_input->GetVideoV4L2Width();
@@ -679,7 +689,11 @@ void PageRecord::StartPage() {
 	}
 
 	// only show the recording frame option when using a fixed rectangle
-	GroupVisible({m_checkbox_show_recording_area}, (m_video_backend == PageInput::VIDEO_BACKEND_X11 && m_video_x11_area == PageInput::VIDEO_X11_AREA_FIXED));
+	GroupVisible({m_checkbox_show_recording_area}, ((m_video_backend == PageInput::VIDEO_BACKEND_X11
+#if SSR_USE_WAYLAND
+													 || m_video_backend == PageInput::VIDEO_BACKEND_WAYLAND
+#endif
+													 ) && m_video_x11_area == PageInput::VIDEO_X11_AREA_FIXED));
 
 	// hide the audio previewer if there is no audio
 	GroupVisible({m_label_mic_icon, m_audio_previewer}, m_audio_enabled);
@@ -824,6 +838,11 @@ void PageRecord::StartOutput() {
 			// for X11 recording, update the video size (if possible)
 			if(m_x11_input != NULL)
 				m_x11_input->GetCurrentSize(&m_video_in_width, &m_video_in_height);
+#if SSR_USE_WAYLAND
+			// for Wayland recording, update the video size (if possible)
+			if(m_wayland_input != NULL)
+				m_wayland_input->GetCurrentSize(&m_video_in_width, &m_video_in_height);
+#endif
 
 #if SSR_USE_OPENGL_RECORDING
 			// for OpenGL recording, detect the video size
@@ -935,6 +954,9 @@ void PageRecord::StartInput() {
 		return;
 
 	assert(m_x11_input == NULL);
+#if SSR_USE_WAYLAND
+	assert(m_wayland_input == NULL);
+#endif
 #if SSR_USE_ALSA
 	assert(m_alsa_input == NULL);
 #endif
@@ -952,6 +974,12 @@ void PageRecord::StartInput() {
 										   m_video_x11_area == PageInput::VIDEO_X11_AREA_CURSOR, m_video_x11_follow_fullscreen));
 			connect(m_x11_input.get(), SIGNAL(CurrentRectangleChanged()), this, SLOT(OnUpdateRecordingFrame()), Qt::QueuedConnection);
 		}
+#if SSR_USE_WAYLAND
+		if(m_video_backend == PageInput::VIDEO_BACKEND_WAYLAND) {
+			m_wayland_input.reset(new WlrInput(m_video_x, m_video_y, m_video_in_width, m_video_in_height, m_video_record_cursor,
+											   m_video_x11_area == PageInput::VIDEO_X11_AREA_CURSOR, m_video_x11_follow_fullscreen, m_video_x11_screen));
+		}
+#endif
 #if SSR_USE_OPENGL_RECORDING
 		if(m_video_backend == PageInput::VIDEO_BACKEND_GLINJECT) {
 			if(m_gl_inject_input == NULL) {
@@ -994,6 +1022,9 @@ void PageRecord::StartInput() {
 	} catch(...) {
 		Logger::LogError("[PageRecord::StartInput] " + tr("Error: Something went wrong during initialization."));
 		m_x11_input.reset();
+#if SSR_USE_WAYLAND
+		m_wayland_input.reset();
+#endif
 #if SSR_USE_OPENGL_RECORDING
 		if(m_gl_inject_input != NULL)
 			m_gl_inject_input->SetCapturing(false);
@@ -1025,6 +1056,9 @@ void PageRecord::StopInput() {
 	Logger::LogInfo("[PageRecord::StopInput] " + tr("Stopping input ..."));
 
 	m_x11_input.reset();
+#if SSR_USE_WAYLAND
+	m_wayland_input.reset();
+#endif
 #if SSR_USE_OPENGL_RECORDING
 	if(m_gl_inject_input != NULL)
 		m_gl_inject_input->SetCapturing(false);
@@ -1093,6 +1127,10 @@ void PageRecord::UpdateInput() {
 	AudioSource *audio_source = NULL;
 	if(m_video_backend == PageInput::VIDEO_BACKEND_X11)
 		video_source = m_x11_input.get();
+#if SSR_USE_WAYLAND
+	if(m_video_backend == PageInput::VIDEO_BACKEND_WAYLAND)
+		video_source = m_wayland_input.get();
+#endif
 #if SSR_USE_OPENGL_RECORDING
 	if(m_video_backend == PageInput::VIDEO_BACKEND_GLINJECT)
 		video_source = m_gl_inject_input.get();
@@ -1251,7 +1289,11 @@ void PageRecord::OnUpdateSoundNotifications() {
 #endif
 
 void PageRecord::OnUpdateRecordingFrame() {
-	if(m_page_started && m_video_backend == PageInput::VIDEO_BACKEND_X11 && m_video_x11_area == PageInput::VIDEO_X11_AREA_FIXED && GetShowRecordingArea()) {
+	if(m_page_started && (m_video_backend == PageInput::VIDEO_BACKEND_X11
+#if SSR_USE_WAYLAND
+						  || m_video_backend == PageInput::VIDEO_BACKEND_WAYLAND
+#endif
+						  ) && m_video_x11_area == PageInput::VIDEO_X11_AREA_FIXED && GetShowRecordingArea()) {
 		if(m_recording_frame == NULL)
 			m_recording_frame.reset(new RecordingFrameWindow(this, true));
 		if(m_x11_input == NULL) {
@@ -1499,6 +1541,10 @@ void PageRecord::OnUpdateInformation() {
 
 		if(m_x11_input != NULL)
 			fps_in = m_x11_input->GetFPS();
+#if SSR_USE_WAYLAND
+		if(m_wayland_input != NULL)
+			fps_in = m_wayland_input->GetFPS();
+#endif
 #if SSR_USE_OPENGL_RECORDING
 		if(m_gl_inject_input != NULL)
 			fps_in = m_gl_inject_input->GetFPS();
@@ -1528,6 +1574,11 @@ void PageRecord::OnUpdateInformation() {
 		// for X11 recording, update the video size
 		if(m_x11_input != NULL)
 			m_x11_input->GetCurrentSize(&m_video_in_width, &m_video_in_height);
+#if SSR_USE_WAYLAND
+		// for Wayland recording, update the video size
+		if(m_wayland_input != NULL)
+			m_wayland_input->GetCurrentSize(&m_video_in_width, &m_video_in_height);
+#endif
 
 #if SSR_USE_OPENGL_RECORDING
 		// for OpenGL recording, update the video size

@@ -34,6 +34,11 @@ else()
 	find_package(Qt4 4.8 COMPONENTS QtGui REQUIRED)
 endif()
 
+if(WITH_WAYLAND)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(SLURP REQUIRED slurp)
+endif()
+
 set(sources
 	AV/Input/ALSAInput.cpp
 	AV/Input/ALSAInput.h
@@ -52,6 +57,8 @@ set(sources
 	AV/Input/SSRVideoStreamWatcher.h
 	AV/Input/V4L2Input.cpp
 	AV/Input/V4L2Input.h
+	$<$<BOOL:${WITH_WAYLAND}>:AV/Input/WlrInput.cpp>
+	$<$<BOOL:${WITH_WAYLAND}>:AV/Input/WlrInput.h>
 	AV/Input/X11Input.cpp
 	AV/Input/X11Input.h
 	AV/Output/AudioEncoder.cpp
@@ -215,6 +222,7 @@ target_include_directories(simplescreenrecorder PRIVATE
 	$<$<BOOL:${WITH_ALSA}>:${ALSA_INCLUDE_DIRS}>
 	$<$<BOOL:${WITH_PULSEAUDIO}>:${PULSEAUDIO_INCLUDE_DIRS}>
 	$<$<BOOL:${WITH_JACK}>:${JACK_INCLUDE_DIRS}>
+	$<$<BOOL:${WITH_WAYLAND}>:${SLURP_INCLUDE_DIRS}>
 	${CMAKE_CURRENT_SOURCE_DIR}
 	${CMAKE_CURRENT_SOURCE_DIR}/AV
 	${CMAKE_CURRENT_SOURCE_DIR}/AV/Input
@@ -240,6 +248,9 @@ target_link_libraries(simplescreenrecorder PRIVATE
 	$<$<BOOL:${WITH_ALSA}>:${ALSA_LIBRARIES}>
 	$<$<BOOL:${WITH_PULSEAUDIO}>:${PULSEAUDIO_LIBRARIES}>
 	$<$<BOOL:${WITH_JACK}>:${JACK_LIBRARIES}>
+	$<$<BOOL:${WITH_WAYLAND}>:wayland-proto>
+	$<$<BOOL:${WITH_WAYLAND}>:${WAYLAND_CLIENT_LIBRARIES}>
+	$<$<BOOL:${WITH_WAYLAND}>:${SLURP_LIBRARIES}>
 )
 
 target_compile_definitions(simplescreenrecorder PRIVATE
@@ -252,6 +263,7 @@ target_compile_definitions(simplescreenrecorder PRIVATE
 	-DSSR_USE_ALSA=$<BOOL:${WITH_ALSA}>
 	-DSSR_USE_PULSEAUDIO=$<BOOL:${WITH_PULSEAUDIO}>
 	-DSSR_USE_JACK=$<BOOL:${WITH_JACK}>
+	-DSSR_USE_WAYLAND=$<BOOL:${WITH_WAYLAND}>
 	-DSSR_SYSTEM_DIR="${CMAKE_INSTALL_FULL_DATADIR}/simplescreenrecorder"
 	-DSSR_VERSION="${PROJECT_VERSION}"
 )
